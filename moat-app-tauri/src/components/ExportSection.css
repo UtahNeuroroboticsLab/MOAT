@@ -39,3 +39,10 @@
   :root:not([data-theme='light']) .scan-export { --scan-ink: #fff; --scan-paper: #0a0a0a; --scan-muted: #c7c7c7; background: var(--scan-paper); }
 }
 [data-theme='dark'] .scan-export { --scan-ink: #fff; --scan-paper: #0a0a0a; --scan-muted: #c7c7c7; background: var(--scan-paper); }
+
+.export-assessor-hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}

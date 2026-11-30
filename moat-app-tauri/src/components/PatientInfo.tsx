@@ -1,4 +1,7 @@
+import { useState } from 'react';
 import { PatientInfo as PatientInfoType } from '../types';
+
+export const ASSESSOR_PRESETS = ['Devyn L.', 'Leah A.'];
 
 interface Props {
   data: PatientInfoType;
@@ -8,6 +11,17 @@ interface Props {
 export default function PatientInfo({ data, onChange }: Props) {
   const set = <K extends keyof PatientInfoType>(key: K, val: PatientInfoType[K]) =>
     onChange({ ...data, [key]: val });
+
+  // "Other" picked but nothing typed yet: the stored name is still empty, so track it locally.
+  const [otherSelected, setOtherSelected] = useState(false);
+  const assessorChoice = ASSESSOR_PRESETS.includes(data.assessor)
+    ? data.assessor
+    : (data.assessor !== '' || otherSelected) ? 'other' : '';
+
+  const handleAssessorChoice = (choice: string) => {
+    setOtherSelected(choice === 'other');
+    set('assessor', choice === 'other' ? '' : choice);
+  };
 
   return (
     <div>
@@ -25,6 +39,28 @@ export default function PatientInfo({ data, onChange }: Props) {
             <option value="Right">Right</option>
             <option value="Left">Left</option>
           </select>
+        </div>
+      </div>
+
+      <div className="form-row">
+        <div className="form-group flex-1">
+          <label className="form-label">Assessor</label>
+          <select value={assessorChoice} onChange={e => handleAssessorChoice(e.target.value)}>
+            <option value="">Select assessor...</option>
+            {ASSESSOR_PRESETS.map(name => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+            <option value="other">Other</option>
+          </select>
+        </div>
+        <div className="form-group flex-1">
+          {assessorChoice === 'other' && (
+            <>
+              <label className="form-label">Assessor Name</label>
+              <input type="text" value={data.assessor} onChange={e => set('assessor', e.target.value)}
+                placeholder="Enter assessor name" autoFocus={otherSelected && data.assessor === ''} />
+            </>
+          )}
         </div>
       </div>
 
