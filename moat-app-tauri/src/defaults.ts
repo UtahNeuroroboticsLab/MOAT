@@ -10,6 +10,7 @@ export function createDefaultState(): AssessmentState {
       date2: '',
       affectedHand: 'Right',
       assessmentPhase: 'baseline',
+      assessor: '',
       notes: '',
     },
     mas: {
