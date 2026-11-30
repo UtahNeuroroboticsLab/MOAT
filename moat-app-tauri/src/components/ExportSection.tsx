@@ -7,6 +7,7 @@ import { fmaSections } from '../data/fmaItems';
 import { exportAssessment, downloadWorkbook } from '../utils/exportXlsx';
 import { isSupabaseConfigured } from '../utils/supabaseClient';
 import { uploadAssessmentToSupabase, notifyAssessmentUploaded, UploadResult } from '../utils/supabaseUpload';
+import './ExportSection.css';
 
 interface Props {
   state: AssessmentState;
@@ -21,9 +22,30 @@ export default function ExportSection({ state, onSaveToDisk }: Props) {
   const [diskError, setDiskError] = useState<string | null>(null);
   const [cloudStatus, setCloudStatus] = useState<CloudStatus>('idle');
   const [cloudResult, setCloudResult] = useState<UploadResult | null>(null);
-  const [showAssessorModal, setShowAssessorModal] = useState(false);
-  const [assessorName, setAssessorName] = useState('');
-  const [customAssessor, setCustomAssessor] = useState('');
+  const [scanBusy, setScanBusy] = useState(false);
+  const [scanStatus, setScanStatus] = useState('');
+  const [scanError, setScanError] = useState('');
+
+  const handleScanExport = async () => {
+    setScanBusy(true);
+    setScanError('');
+    setScanStatus('Preparing assessment packet...');
+    try {
+      // Capture the current assessment once, even if data changes during generation.
+      const snapshot = structuredClone(state);
+      const { exportScanPdf, scanFilename } = await import('../utils/exportScanPdf');
+      const pageCount = await exportScanPdf(snapshot, {
+        assessor: snapshot.patientInfo.assessor,
+        onProgress: (page, total) => setScanStatus(`Generating page ${page} of ${total}...`),
+      });
+      setScanStatus(`Download ready: ${scanFilename(snapshot)} (${pageCount} pages).`);
+    } catch (error) {
+      setScanStatus('');
+      setScanError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setScanBusy(false);
+    }
+  };
 
   const phaseMap: Record<string, string> = {
     baseline: 'baseline',
@@ -84,26 +106,14 @@ export default function ExportSection({ state, onSaveToDisk }: Props) {
     }
   };
 
-  const handleBackupClick = () => {
-    setAssessorName('');
-    setCustomAssessor('');
-    setShowAssessorModal(true);
-  };
+  const assessor = state.patientInfo.assessor.trim();
 
-  const handleAssessorSelect = (name: string) => {
-    setAssessorName(name);
-    if (name !== 'other') setCustomAssessor('');
-  };
-
-  const handleAssessorConfirm = async () => {
-    const finalName = assessorName === 'other' ? customAssessor.trim() : assessorName;
-    setShowAssessorModal(false);
-
+  const handleBackup = async () => {
     setCloudStatus('idle');
     setCloudResult(null);
     setDiskError(null);
 
-    const wb = await exportAssessment(state, finalName || undefined);
+    const wb = await exportAssessment(state);
 
     // Local download always completes first
     await downloadWorkbook(wb, xlsxFilename);
@@ -132,14 +142,14 @@ export default function ExportSection({ state, onSaveToDisk }: Props) {
 
     // Email notification via Edge Function
     setCloudStatus('notifying');
-    await notifyAssessmentUploaded(state.patientInfo.id, phaseLabel, xlsxFilename, finalName || undefined);
+    await notifyAssessmentUploaded(state.patientInfo.id, phaseLabel, xlsxFilename, assessor || undefined);
     setCloudStatus('success');
   };
 
   const checks = [
     {
       label: 'Patient Info',
-      done: !!(state.patientInfo.id && state.patientInfo.date && state.patientInfo.assessmentPhase),
+      done: !!(state.patientInfo.id && state.patientInfo.date && state.patientInfo.assessmentPhase && assessor),
     },
     {
       label: 'MAS / MMT / AROM',
@@ -215,11 +225,15 @@ export default function ExportSection({ state, onSaveToDisk }: Props) {
           <button
             type="button"
             className="btn btn-primary export-btn-xl"
-            onClick={handleBackupClick}
-            disabled={cloudBusy}
+            onClick={handleBackup}
+            disabled={cloudBusy || !assessor}
+            title={!assessor ? 'Set Assessor in Patient Info first' : undefined}
           >
             {cloudBusy ? cloudStatusLabel[cloudStatus] : 'Export, Backup & Notify'}
           </button>
+        )}
+        {isSupabaseConfigured() && !assessor && (
+          <p className="export-assessor-hint">Set Assessor in Patient Info to enable backup.</p>
         )}
         <button
           type="button"
@@ -280,59 +294,16 @@ export default function ExportSection({ state, onSaveToDisk }: Props) {
         </div>
       )}
 
-      {showAssessorModal && (
-        <div className="assessor-modal-overlay" onClick={() => setShowAssessorModal(false)}>
-          <div className="assessor-modal" onClick={e => e.stopPropagation()}>
-            <h3 className="assessor-modal-title">Who are you?</h3>
-            <div className="assessor-modal-options">
-              {['Devyn', 'Leah'].map(name => (
-                <button
-                  key={name}
-                  type="button"
-                  className={`btn assessor-option ${assessorName === name ? 'assessor-option-selected' : 'btn-outline'}`}
-                  onClick={() => handleAssessorSelect(name)}
-                >
-                  {name}
-                </button>
-              ))}
-              <button
-                type="button"
-                className={`btn assessor-option ${assessorName === 'other' ? 'assessor-option-selected' : 'btn-outline'}`}
-                onClick={() => handleAssessorSelect('other')}
-              >
-                Other
-              </button>
-            </div>
-            {assessorName === 'other' && (
-              <input
-                type="text"
-                className="assessor-input"
-                placeholder="Enter your name"
-                value={customAssessor}
-                onChange={e => setCustomAssessor(e.target.value)}
-                autoFocus
-              />
-            )}
-            <div className="assessor-modal-actions">
-              <button
-                type="button"
-                className="btn btn-outline"
-                onClick={() => setShowAssessorModal(false)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleAssessorConfirm}
-                disabled={!assessorName || (assessorName === 'other' && !customAssessor.trim())}
-              >
-                Continue
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <section className="scan-export" aria-labelledby="scan-export-title" aria-busy={scanBusy}>
+        <h3 id="scan-export-title">Generated scan (experimental)</h3>
+        <p>Fill the original assessment packet with the currently entered data and circle the selected visit, affected hand, and MyoPro condition. Download a scanned-style PDF.</p>
+        <p className="scan-help">Includes all 15 packet pages. Additional SIS responses, notes, and text that does not fit appear in a supplement. Blank fields stay blank; existing default scores are included. Each page is labeled as a generated scan.</p>
+        <button type="button" onClick={handleScanExport} disabled={scanBusy}>
+          {scanBusy ? 'Generating scan...' : 'Download generated scan PDF'}
+        </button>
+        <p role="status" aria-live="polite">{scanStatus}</p>
+        {scanError && <p role="alert">Scan export failed: {scanError}</p>}
+      </section>
     </div>
   );
 }

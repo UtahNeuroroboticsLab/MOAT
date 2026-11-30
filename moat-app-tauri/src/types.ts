@@ -4,6 +4,7 @@ export interface PatientInfo {
   date2: string;
   affectedHand: 'Left' | 'Right';
   assessmentPhase: 'baseline' | '2m' | '4m' | '6m' | '1y';
+  assessor: string;
   notes: string;
 }
 
